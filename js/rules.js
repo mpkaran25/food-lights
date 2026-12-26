@@ -34,6 +34,18 @@ const INGREDIENT_FLAGS = [
   { re: /\bpalm (oil|fat|kernel|olein|stearin)\b/i, level: 'amber', name: 'Palm oil', why: 'High in saturated fat compared with most plant oils.' },
 ];
 
+const DAILY_KCAL = 2000; // reference intake for an average adult on UK and EU labels
+
+/** Calories per 100 g/ml and per portion, or null when the label data has none. */
+export function calories(product) {
+  const per100 = product.n.kcal;
+  if (!known(per100)) return null;
+  const guessed = product.isDrink && !product.serving;
+  const portion = product.serving || (product.isDrink ? GLASS_ML : 0);
+  const perPortion = portion ? per100 * portion / 100 : undefined;
+  return { per100, portion, perPortion, guessed, daily: Math.round((perPortion ?? per100) / DAILY_KCAL * 100) };
+}
+
 const known = v => typeof v === 'number' && Number.isFinite(v) && v >= 0;
 
 export function rateNutrient(key, product) {

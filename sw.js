@@ -1,5 +1,5 @@
 // Keeps the app itself available offline. Product lookups always go to the network.
-const CACHE = 'food-lights-1';
+const CACHE = 'food-lights-2';
 const FILES = ['./', 'styles.css', 'manifest.webmanifest', 'js/app.js', 'js/rules.js', 'js/additives.js', 'js/barcode.js', 'js/openfoodfacts.js', 'js/scanner.js',
   'vendor/zxing-reader.js', 'vendor/zxing_reader.wasm', 'vendor/overpass.woff2', 'icons/icon-180.png', 'icons/icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));

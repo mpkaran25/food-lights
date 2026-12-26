@@ -12,6 +12,7 @@ export function toProduct(code, p) {
   const isDrink = cats.includes('beverages') && !mass && !cats.some(c => /dehydrated|instant|syrups|concentrate/.test(c));
   const serving = num(p.serving_quantity);
   const nova = num(p.nova_group);
+  const kj = num(x['energy-kj_100g']) ?? num(x.energy_100g);
   const sodium = num(x.sodium_100g);
   const img = String(p.image_front_small_url || '');
   return {
@@ -19,7 +20,7 @@ export function toProduct(code, p) {
     name: String(p.product_name_en || p.product_name || 'Unnamed product'), brand: String(p.brands || '').split(',')[0].trim(),
     image: /^https:\/\/[\w.]*openfoodfacts\.org\//.test(img) ? img : '',
     isDrink, serving: serving > 0 && serving <= 1000 ? serving : undefined,
-    n: { kcal: num(x['energy-kcal_100g']), fat: num(x.fat_100g), sat: num(x['saturated-fat_100g']), sugars: num(x.sugars_100g),
+    n: { kcal: num(x['energy-kcal_100g']) ?? (kj === undefined ? undefined : kj / 4.184), fat: num(x.fat_100g), sat: num(x['saturated-fat_100g']), sugars: num(x.sugars_100g),
       salt: num(x.salt_100g) ?? (sodium === undefined ? undefined : sodium * 2.5), fibre: num(x.fiber_100g), protein: num(x.proteins_100g) },
     ingredients: String(p.ingredients_text_en || p.ingredients_text || '').replace(/_/g, ''),
     additives: tags(p.additives_tags).filter(t => /^e\d{3,4}/.test(t)),

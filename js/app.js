@@ -1,4 +1,4 @@
-import { rate, ALLERGENS, NUTRIENTS } from './rules.js';
+import { rate, calories, ALLERGENS, NUTRIENTS } from './rules.js';
 import { normalise } from './barcode.js';
 import { fetchProduct } from './openfoodfacts.js';
 import { startCamera, decodePhoto } from './scanner.js';
@@ -116,6 +116,16 @@ async function product(code) {
       h('button', { type: 'button', onclick: () => go('scan') }, 'Scan another'))));
 }
 
+function energy(p, unit) {
+  const c = calories(p), kcal = v => Math.round(v).toLocaleString();
+  if (!c) return h('section', {}, h('h2', {}, 'Calories'), h('p', { className: 'soft' }, 'No calories are listed for this food.'));
+  const portion = c.guessed ? 'a 250 ml glass' : `a ${fmt(c.portion)} ${unit} portion`;
+  return h('section', {}, h('h2', {}, 'Calories'), h('div', { className: 'kcal' },
+    h('p', {}, h('b', {}, kcal(c.perPortion ?? c.per100)), ` kcal in ${c.portion ? portion : '100 ' + unit}`),
+    h('div', { className: 'meter', ariaHidden: 'true' }, h('i', { style: `width:${Math.min(c.daily, 100)}%` })),
+    h('p', { className: 'soft' }, `${c.daily}% of an adult’s 2,000 kcal a day.` + (c.portion ? ` ${kcal(c.per100)} kcal per 100 ${unit}.` : ''))));
+}
+
 function result(p, notice) {
   const r = rate(p, avoid()), unit = p.isDrink ? 'ml' : 'g';
   const active = r.watch.filter(w => w.level === 'red' || w.level === 'amber'), rest = r.watch.filter(w => !active.includes(w));
@@ -129,9 +139,10 @@ function result(p, notice) {
       h('ul', {}, reasons.map(x => h('li', {}, x.text)))),
     h('section', { className: 'prod' }, p.image && h('img', { src: p.image, alt: '', onerror: e => e.target.remove() }), h('div', {}, h('h2', {}, p.name), p.brand && h('p', { className: 'soft' }, p.brand))),
     (notice || p.baby) && h('section', {}, notice && h('p', { className: 'soft' }, notice), p.baby && h('p', { className: 'note' }, 'This is a baby food. These limits are for adults and older children, so don’t rely on the rating.')),
+    energy(p, unit),
     h('section', {}, h('h2', {}, `Nutrition per 100 ${unit}`), h('dl', { className: 'nut' }, r.nutrients.map(x =>
       h('div', {}, lamp(x.level), h('dt', {}, NUTRIENTS[x.key], portion(x) && h('small', {}, portion(x))), h('dd', {}, x.value === undefined ? '–' : fmt(x.value) + ' g')))),
-      h('p', { className: 'soft' }, [p.n.kcal !== undefined && `${Math.round(p.n.kcal)} kcal`, p.n.fibre !== undefined && `fibre ${fmt(p.n.fibre)} g`, p.n.protein !== undefined && `protein ${fmt(p.n.protein)} g`].filter(Boolean).join(', '))),
+      h('p', { className: 'soft' }, [p.n.fibre !== undefined && `fibre ${fmt(p.n.fibre)} g`, p.n.protein !== undefined && `protein ${fmt(p.n.protein)} g`].filter(Boolean).join(', '))),
     h('section', {}, h('h2', {}, 'Ingredients'),
       active.length ? h('ul', { className: 'watch' }, active.map(item)) : h('p', { className: 'soft' }, p.ingredients ? 'Nothing here this app flags.' : 'No ingredients are listed for this food.'),
       p.ingredients && h('p', { className: 'text' }, p.ingredients),
@@ -153,6 +164,10 @@ function label(code) {
   const f = h('form', { onsubmit: e => {
     e.preventDefault();
     const n = {}, val = id => f.querySelector('#' + id).value.trim();
+    if (val('kcal')) {
+      n.kcal = Number(val('kcal').replace(',', '.'));
+      if (!(n.kcal >= 0 && n.kcal <= 900)) { err.textContent = 'Calories must be the kcal figure per 100 g, up to 900.'; return; }
+    }
     for (const [id, name] of [['sugars', 'Sugars'], ['sat', 'Saturated fat'], ['fat', 'Total fat'], ['salt', 'Salt or sodium'], ['fibre', 'Fibre']]) {
       const raw = val(id).replace(',', '.'); if (!raw) continue;
       const v = Number(raw) * (id === 'salt' && val('unit') === 'mg' ? 0.0025 : 1);
@@ -166,6 +181,7 @@ function label(code) {
   } },
     h('label', {}, h('span', {}, 'Food name'), h('input', { id: 'name', value: old?.name ?? '', autocomplete: 'off' })),
     h('label', {}, h('span', {}, 'Type'), h('select', { id: 'kind' }, h('option', { value: 'food' }, 'Food (per 100 g)'), h('option', { value: 'drink', selected: !!old?.isDrink }, 'Drink (per 100 ml)'))),
+    field('kcal', 'Calories (kcal)', old?.n.kcal),
     h('div', { className: 'two' }, field('sugars', 'Sugars (g)', old?.n.sugars), field('sat', 'Saturated fat (g)', old?.n.sat), field('fat', 'Total fat (g)', old?.n.fat), field('fibre', 'Fibre (g)', old?.n.fibre),
       field('salt', 'Salt or sodium', old?.n.salt), h('label', {}, h('span', {}, 'Measured as'), h('select', { id: 'unit' }, h('option', { value: 'g' }, 'Salt, g'), h('option', { value: 'mg' }, 'Sodium, mg')))),
     h('label', {}, h('span', {}, 'Ingredients'), h('textarea', { id: 'ingredients', rows: 5, value: old?.ingredients ?? '' }),

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rate, findAllergens } from '../js/rules.js';
+import { rate, calories, findAllergens } from '../js/rules.js';
 import { findAdditives, lookupAdditive } from '../js/additives.js';
 import { normalise, expandUpcE } from '../js/barcode.js';
 import { toProduct } from '../js/openfoodfacts.js';
@@ -66,4 +66,12 @@ test('Open Food Facts records', () => {
   assert.deepEqual(p.allergens, ['milk']); assert.equal(p.image, ''); assert.equal(p.ingredients, 'Milk');
   assert.equal(toProduct('1', { categories_tags: ['en:beverages'], quantity: '250 g' }).isDrink, false);
   assert.equal(toProduct('1', {}).n.salt, undefined);
+});
+test('calories', () => {
+  assert.deepEqual(calories(make({ kcal: 539 }, { serving: 15 })), { per100: 539, portion: 15, perPortion: 80.85, guessed: false, daily: 4 });
+  assert.equal(calories(make({ kcal: 44 }, { isDrink: true })).perPortion, 110);
+  assert.equal(calories(make({ kcal: 500 })).daily, 25);
+  assert.equal(calories(make({})), null);
+  assert.equal(calories(make({ kcal: 0 }, { serving: 330 })).perPortion, 0);
+  assert.equal(Math.round(toProduct('1', { nutriments: { energy_100g: 1000 } }).n.kcal), 239);
 });

@@ -12,6 +12,7 @@ It is a web app: no Mac, Xcode or App Store account needed.
 ## How the rating works
 
 - **Nutrition**: sugars, saturated fat, salt and total fat against the UK front-of-pack traffic light limits, per 100 g/ml and per portion.
+- **Calories**: per portion, per 100 g/ml, and as a share of 2,000 kcal a day. Shown for information; they don't change the light.
 - **Ingredients**: additives, hydrogenated fats, syrups and palm oil, from `js/additives.js` and `js/rules.js`.
 - **Overall light**: points. Red nutrient 3 (6 if sugar or salt is over twice the red line), amber nutrient 1, red total fat 1, additive of concern 4,
   partially hydrogenated oil 6, ingredients to limit 1–2, ultra-processed 2, alcohol 3, fibre −1 or −2. Green is 0–2, amber 3–5, red 6+.
