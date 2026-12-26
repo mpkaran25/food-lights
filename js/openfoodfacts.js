@@ -1,9 +1,19 @@
 import { ALLERGENS } from './rules.js';
 const FIELDS = ['product_name', 'product_name_en', 'brands', 'quantity', 'product_quantity_unit', 'serving_quantity', 'nutriments', 'ingredients_text',
-  'ingredients_text_en', 'additives_tags', 'allergens_tags', 'traces_tags', 'labels_tags', 'lang', 'nova_group', 'categories_tags', 'image_front_small_url'];
+  'ingredients_text_en', 'additives_tags', 'allergens_tags', 'traces_tags', 'labels_tags', 'lang', 'ingredients', 'nova_group', 'categories_tags', 'image_front_small_url'];
 
 const num = v => { const n = typeof v === 'string' ? parseFloat(v) : v; return typeof n === 'number' && n >= 0 && Number.isFinite(n) ? n : undefined; };
 const tags = v => (Array.isArray(v) ? v : []).map(t => String(t).replace(/^\w\w:/, ''));
+
+/** Parsed ingredients as [English name, percent, true if the database didn't recognise it]. The name is '' when the database couldn't translate it. */
+function flatten(list, out = []) {
+  for (const i of Array.isArray(list) ? list : []) {
+    const id = String(i.id || '');
+    out.push([id.startsWith('en:') ? id.slice(3).replace(/-/g, ' ') : '', num(i.percent_estimate), ...(i.is_in_taxonomy === 0 ? [true] : [])]);
+    flatten(i.ingredients, out);
+  }
+  return out;
+}
 
 /** Turn an Open Food Facts record into the shape the rating rules use. */
 export function toProduct(code, p) {
@@ -15,6 +25,9 @@ export function toProduct(code, p) {
   const kj = num(x['energy-kj_100g']) ?? num(x.energy_100g);
   const sodium = num(x.sodium_100g);
   const img = String(p.image_front_small_url || '');
+  const items = flatten(p.ingredients);
+  // Some records are marked English but aren't: don't trust one where most ingredients are unrecognised.
+  const mislabelled = items.length > 0 && items.filter(i => i[2]).length > items.length / 2;
   return {
     code, source: 'off',
     name: String(p.product_name_en || p.product_name || 'Unnamed product'), brand: String(p.brands || '').split(',')[0].trim(),
@@ -25,7 +38,8 @@ export function toProduct(code, p) {
     ingredients: String(p.ingredients_text_en || p.ingredients_text || '').replace(/_/g, ''),
     additives: tags(p.additives_tags).filter(t => /^e\d{3,4}/.test(t)),
     allergens: tags(p.allergens_tags).filter(t => t in ALLERGENS), traces: tags(p.traces_tags).filter(t => t in ALLERGENS),
-    labels: tags(p.labels_tags).filter(t => t === 'no-gluten' || t === 'no-lactose'), english: !!p.ingredients_text_en || p.lang === 'en',
+    labels: tags(p.labels_tags).filter(t => t === 'no-gluten' || t === 'no-lactose' || t.includes('fodmap')), english: (!!p.ingredients_text_en || p.lang === 'en') && !mislabelled,
+    items, agedCheese: cats.includes('cheeses') && !cats.some(c => /fresh|cream-chees|cottage|ricotta|spread|processed|plant|vegan/.test(c)),
     nova, alcohol: num(x.alcohol_100g ?? x.alcohol) || 0,
     water: cats.includes('waters') && nova !== 4 && !tags(p.additives_tags).length && !(num(x.sugars_100g) > 0),
     baby: cats.some(c => /^baby-(foods|milks)/.test(c)),

@@ -15,6 +15,7 @@ It is a web app: no Mac, Xcode or App Store account needed.
 - **Calories**: per portion, per 100 g/ml, and as a share of 2,000 kcal a day. Shown for information; they don't change the light.
 - **Ingredients**: additives, hydrogenated fats, syrups and palm oil, from `js/additives.js` and `js/rules.js`.
 - **Gluten and lactose**: "free" is only shown when the pack is recorded as labelled that way (or it is plain water). It doesn't change the light; use the avoid list for that.
+- **FODMAPs**: estimated in `js/fodmap.js` from the ingredients and their amounts. Not lab tested. It doesn't change the light.
 - **Overall light**: points. Red nutrient 3 (6 if sugar or salt is over twice the red line), amber nutrient 1, red total fat 1, additive of concern 4,
   partially hydrogenated oil 6, ingredients to limit 1–2, ultra-processed 2, alcohol 3, fibre −1 or −2. Green is 0–2, amber 3–5, red 6+.
 - **Health score**: the same points as a percentage. 75–100% is green, 50–74% amber, below 50% red (not healthy). No score is shown when data is missing or the food is on your avoid list.

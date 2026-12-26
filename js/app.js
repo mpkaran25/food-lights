@@ -1,4 +1,5 @@
 import { rate, calories, freeFrom, ALLERGENS, NUTRIENTS } from './rules.js';
+import { fodmap } from './fodmap.js';
 import { normalise } from './barcode.js';
 import { fetchProduct } from './openfoodfacts.js';
 import { startCamera, decodePhoto } from './scanner.js';
@@ -139,7 +140,7 @@ function result(p, notice) {
       h('ul', {}, reasons.map(x => h('li', {}, x.text)))),
     h('section', { className: 'prod' }, p.image && h('img', { src: p.image, alt: '', onerror: e => e.target.remove() }), h('div', {}, h('h2', {}, p.name), p.brand && h('p', { className: 'soft' }, p.brand))),
     (notice || p.baby) && h('section', {}, notice && h('p', { className: 'soft' }, notice), p.baby && h('p', { className: 'note' }, 'This is a baby food. These limits are for adults and older children, so don’t rely on the rating.')),
-    h('section', {}, h('h2', {}, 'Gluten and lactose'), h('ul', { className: 'watch free' }, freeFrom(p).map(x =>
+    h('section', {}, h('h2', {}, 'Gluten, lactose and FODMAPs'), h('ul', { className: 'watch free' }, [...freeFrom(p), fodmap(p)].map(x =>
       h('li', {}, lamp(x.level), h('div', {}, h('b', {}, x.title), h('p', { className: 'soft' }, x.why)))))),
     energy(p, unit),
     h('section', {}, h('h2', {}, `Nutrition per 100 ${unit}`), h('dl', { className: 'nut' }, r.nutrients.map(x =>
@@ -153,7 +154,8 @@ function result(p, notice) {
       p.nova && h('p', { className: 'text' }, h('b', {}, 'Processing: '), ['', 'unprocessed or minimally processed', 'culinary ingredient', 'processed', 'ultra-processed'][p.nova]),
       rest.length > 0 && h('details', {}, h('summary', {}, `Other additives (${rest.length})`), h('ul', { className: 'watch' }, rest.map(item)))),
     h('section', {}, h('details', {}, h('summary', {}, 'How this rating works'),
-      h('p', { className: 'text soft' }, 'Sugars, saturated fat and salt are checked against the UK front-of-pack traffic light limits. Red values, additives of concern and ultra-processing push a food towards red; fibre pulls it back. That gives a health score: 75% or more is green, 50 to 74% is amber, and below 50% is red, meaning not healthy. The overall light is this app’s own summary, not an official score or medical advice.'))),
+      h('p', { className: 'text soft' }, 'Sugars, saturated fat and salt are checked against the UK front-of-pack traffic light limits. Red values, additives of concern and ultra-processing push a food towards red; fibre pulls it back. That gives a health score: 75% or more is green, 50 to 74% is amber, and below 50% is red, meaning not healthy. The overall light is this app’s own summary, not an official score or medical advice.'),
+      h('p', { className: 'text soft' }, 'FODMAPs are carbohydrates that can upset sensitive guts, such as with IBS. That result is estimated from the ingredients, not lab tested, and portion size matters. A dietitian can help you find your own limits.'))),
     h('div', { className: 'end soft' }, h('p', {}, 'If you have an allergy, always check the pack. Recipes change and records can be wrong.'),
       p.source === 'off' ? h('p', { style: 'margin-top:10px' }, 'Data from ', h('a', { href: 'https://world.openfoodfacts.org/product/' + p.code, target: '_blank', rel: 'noopener' }, 'Open Food Facts'), ', added by volunteers.')
         : h('button', { type: 'button', style: 'width:100%;margin-top:14px', onclick: () => go('label-' + p.code) }, 'Edit this label')));
