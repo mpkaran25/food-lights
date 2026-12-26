@@ -58,7 +58,7 @@ function home() {
       list.length ? h('ul', { className: 'hist' }, list.slice(0, 30).map(({ product }) => {
         const r = rate(product, av);
         return h('li', {}, h('button', { type: 'button', onclick: () => go('p-' + product.code) }, lamp(r.level),
-          h('div', {}, h('b', {}, product.name), h('span', { className: 'soft' }, r.verdict + (product.brand ? ', ' + product.brand : '')))));
+          h('div', {}, h('b', {}, product.name), h('span', { className: 'soft' }, r.verdict + (product.brand ? ', ' + product.brand : ''))), r.score !== null && h('b', { className: 'pc' }, r.score + '%')));
       })) : h('p', { className: 'soft' }, 'Foods you scan are kept here, so you can check them again without signal.')),
     h('div', { className: 'end soft' }, installHint(), h('button', { type: 'button', style: 'width:100%;margin-top:14px', onclick: () => go('label') }, 'Type in a label instead')));
 }
@@ -135,7 +135,7 @@ function result(p, notice) {
   const reasons = r.reasons.length ? r.reasons : [{ text: 'Low in sugars, saturated fat and salt' }];
   show(
     h('header', { className: 'verdict ' + r.level }, h('div', { className: 'bar' }, back(), h('button', { type: 'button', onclick: () => go('scan') }, 'Scan another')),
-      icon(r.level, 'big'), h('h1', {}, r.verdict), r.allergy && h('p', { className: 'note' }, r.allergy.text),
+      h('div', { className: 'score' }, icon(r.level, 'big'), r.score !== null && h('p', {}, h('b', {}, r.score + '%'), ' health score')), h('h1', {}, r.verdict), r.allergy && h('p', { className: 'note' }, r.allergy.text),
       h('ul', {}, reasons.map(x => h('li', {}, x.text)))),
     h('section', { className: 'prod' }, p.image && h('img', { src: p.image, alt: '', onerror: e => e.target.remove() }), h('div', {}, h('h2', {}, p.name), p.brand && h('p', { className: 'soft' }, p.brand))),
     (notice || p.baby) && h('section', {}, notice && h('p', { className: 'soft' }, notice), p.baby && h('p', { className: 'note' }, 'This is a baby food. These limits are for adults and older children, so don’t rely on the rating.')),
@@ -153,7 +153,7 @@ function result(p, notice) {
       p.nova && h('p', { className: 'text' }, h('b', {}, 'Processing: '), ['', 'unprocessed or minimally processed', 'culinary ingredient', 'processed', 'ultra-processed'][p.nova]),
       rest.length > 0 && h('details', {}, h('summary', {}, `Other additives (${rest.length})`), h('ul', { className: 'watch' }, rest.map(item)))),
     h('section', {}, h('details', {}, h('summary', {}, 'How this rating works'),
-      h('p', { className: 'text soft' }, 'Sugars, saturated fat and salt are checked against the UK front-of-pack traffic light limits. Red values, additives of concern and ultra-processing push a food towards red; fibre pulls it back. The overall light is this app’s own summary, not an official score or medical advice.'))),
+      h('p', { className: 'text soft' }, 'Sugars, saturated fat and salt are checked against the UK front-of-pack traffic light limits. Red values, additives of concern and ultra-processing push a food towards red; fibre pulls it back. That gives a health score: 75% or more is green, 50 to 74% is amber, and below 50% is red, meaning not healthy. The overall light is this app’s own summary, not an official score or medical advice.'))),
     h('div', { className: 'end soft' }, h('p', {}, 'If you have an allergy, always check the pack. Recipes change and records can be wrong.'),
       p.source === 'off' ? h('p', { style: 'margin-top:10px' }, 'Data from ', h('a', { href: 'https://world.openfoodfacts.org/product/' + p.code, target: '_blank', rel: 'noopener' }, 'Open Food Facts'), ', added by volunteers.')
         : h('button', { type: 'button', style: 'width:100%;margin-top:14px', onclick: () => go('label-' + p.code) }, 'Edit this label')));

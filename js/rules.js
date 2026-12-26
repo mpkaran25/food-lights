@@ -96,6 +96,17 @@ export function freeFrom(product) {
   return [check('gluten', 'no-gluten', 'gluten', 'gluten', 'Contains gluten'), check('milk', 'no-lactose', 'lactose', 'milk', 'Likely contains lactose')];
 }
 
+/** Health score bands. The score always sits in the band of the light shown. */
+export const BANDS = { green: [75, 100], amber: [50, 74], red: [5, 49] };
+
+/** Points (0 is best) as a percentage: 10% each up to 6 points, then 4% each. */
+function toScore(points, level, flawless) {
+  if (!BANDS[level]) return null;
+  const raw = points <= 6 ? 100 - 10 * Math.max(points, 0) : 40 - 4 * (points - 6);
+  const [min, max] = BANDS[level];
+  return Math.min(Math.max(raw, min), flawless ? max : Math.min(max, 95));
+}
+
 export function rate(product, avoid = []) {
   const text = product.ingredients || '';
   const nutrients = Object.keys(NUTRIENTS).map(k => rateNutrient(k, product));
@@ -155,6 +166,8 @@ export function rate(product, avoid = []) {
   const order = { red: 0, amber: 1, none: 2, green: 3 };
   reasons.sort((a, b) => order[a.level] - order[b.level]);
   const verdict = hits.length ? 'Not for you' : { green: 'Good to eat', amber: 'Eat sometimes', red: 'Best avoided', none: 'Can’t rate this' }[level];
-  return { level, verdict, points, reasons, nutrients, allergy,
+  // No score when the food is on the avoid list: a high number there could mislead.
+  const score = hits.length ? null : toScore(points, level, nutrients.every(x => x.level === 'green' || x.level === 'none') && !reasons.some(x => x.level === 'red' || x.level === 'amber'));
+  return { level, verdict, score, points, reasons, nutrients, allergy,
     watch: [...flags, ...additives].sort((a, b) => order[a.level] - order[b.level]), contains, traces };
 }

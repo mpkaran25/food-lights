@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rate, calories, freeFrom, findAllergens } from '../js/rules.js';
+import { rate, BANDS, calories, freeFrom, findAllergens } from '../js/rules.js';
 import { findAdditives, lookupAdditive } from '../js/additives.js';
 import { normalise, expandUpcE } from '../js/barcode.js';
 import { toProduct } from '../js/openfoodfacts.js';
@@ -90,4 +90,17 @@ test('gluten and lactose', () => {
   assert.match(freeFrom(make({}, foreign))[0].title, /Can’t tell/);
   assert.equal(level({ fat: 0, sat: 0, sugars: 0, salt: 0 }, foreign, ['gluten']), 'none', 'unreadable list is never green with an avoid list');
   assert.deepEqual(toProduct('1', { labels_tags: ['en:no-gluten', 'en:organic'] }).labels, ['no-gluten']);
+});
+test('health score', () => {
+  const s = (n, o, a) => rate(make(n, o), a).score, ok = { fat: 0, sat: 0, sugars: 0, salt: 0 };
+  assert.equal(s(ok), 100);
+  assert.equal(s({ ...ok, sugars: 14, fibre: 10 }), 95, 'fibre cannot hide a medium nutrient');
+  assert.equal(s({ fat: 30.9, sat: 10.6, sugars: 56.3, salt: .1 }, { nova: 4 }), 16);
+  assert.equal(s({ ...ok, sugars: 65 }, { nova: 1 }), 50, 'plain dried fruit stays amber');
+  assert.equal(s({}), null); assert.equal(s(ok, { allergens: ['milk'] }, ['milk']), null);
+  assert.equal(s(ok, { ingredients: '' }), 74);
+  for (const sugars of [0, 6, 30, 60]) for (const sat of [0, 2, 9]) for (const salt of [0, 1, 2, 9]) for (const nova of [1, 3, 4]) for (const fibre of [0, 8]) {
+    const r = rate(make({ fat: 0, sat, sugars, salt, fibre }, { nova })), [lo, hi] = BANDS[r.level];
+    assert.ok(r.score >= lo && r.score <= hi, `${r.level} ${r.score}`);
+  }
 });
