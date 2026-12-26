@@ -1,4 +1,4 @@
-import { rate, calories, ALLERGENS, NUTRIENTS } from './rules.js';
+import { rate, calories, freeFrom, ALLERGENS, NUTRIENTS } from './rules.js';
 import { normalise } from './barcode.js';
 import { fetchProduct } from './openfoodfacts.js';
 import { startCamera, decodePhoto } from './scanner.js';
@@ -139,6 +139,8 @@ function result(p, notice) {
       h('ul', {}, reasons.map(x => h('li', {}, x.text)))),
     h('section', { className: 'prod' }, p.image && h('img', { src: p.image, alt: '', onerror: e => e.target.remove() }), h('div', {}, h('h2', {}, p.name), p.brand && h('p', { className: 'soft' }, p.brand))),
     (notice || p.baby) && h('section', {}, notice && h('p', { className: 'soft' }, notice), p.baby && h('p', { className: 'note' }, 'This is a baby food. These limits are for adults and older children, so don’t rely on the rating.')),
+    h('section', {}, h('h2', {}, 'Gluten and lactose'), h('ul', { className: 'watch free' }, freeFrom(p).map(x =>
+      h('li', {}, lamp(x.level), h('div', {}, h('b', {}, x.title), h('p', { className: 'soft' }, x.why)))))),
     energy(p, unit),
     h('section', {}, h('h2', {}, `Nutrition per 100 ${unit}`), h('dl', { className: 'nut' }, r.nutrients.map(x =>
       h('div', {}, lamp(x.level), h('dt', {}, NUTRIENTS[x.key], portion(x) && h('small', {}, portion(x))), h('dd', {}, x.value === undefined ? '–' : fmt(x.value) + ' g')))),
@@ -176,7 +178,7 @@ function label(code) {
     }
     const ingredients = val('ingredients');
     if (!Object.keys(n).length && !ingredients) { err.textContent = 'Enter the nutrition values or the ingredients first.'; return; }
-    const p = { code: code || 'own' + Date.now(), source: 'manual', name: val('name') || 'My food', brand: '', image: '', isDrink: val('kind') === 'drink', n, ingredients, additives: [], allergens: [], traces: [], alcohol: 0 };
+    const p = { code: code || 'own' + Date.now(), source: 'manual', name: val('name') || 'My food', brand: '', image: '', isDrink: val('kind') === 'drink', n, ingredients, labels: ['no-gluten', 'no-lactose'].filter(id => f.querySelector('#' + id).checked), additives: [], allergens: [], traces: [], alcohol: 0 };
     remember(p); location.replace('#p-' + p.code);
   } },
     h('label', {}, h('span', {}, 'Food name'), h('input', { id: 'name', value: old?.name ?? '', autocomplete: 'off' })),
@@ -186,6 +188,8 @@ function label(code) {
       field('salt', 'Salt or sodium', old?.n.salt), h('label', {}, h('span', {}, 'Measured as'), h('select', { id: 'unit' }, h('option', { value: 'g' }, 'Salt, g'), h('option', { value: 'mg' }, 'Sodium, mg')))),
     h('label', {}, h('span', {}, 'Ingredients'), h('textarea', { id: 'ingredients', rows: 5, value: old?.ingredients ?? '' }),
       h('small', {}, 'On iPhone, tap in the box and choose Scan Text to copy them with the camera.')),
+    h('div', {}, [['no-gluten', 'Pack says gluten-free'], ['no-lactose', 'Pack says lactose-free']].map(([id, text]) =>
+      h('label', { className: 'check' }, h('input', { type: 'checkbox', id, checked: !!old?.labels?.includes(id) }), text))),
     err, h('button', { className: 'primary' }, 'Rate this food'));
   show(h('section', { className: 'page' }, h('div', { className: 'bar' }, back()), h('h1', {}, 'Type in the label'), h('p', { className: 'soft' }, 'Use the “per 100 g” or “per 100 ml” column. Leave blank anything that isn’t printed.'), f), h('div', { className: 'end' }));
 }

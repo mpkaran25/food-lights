@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rate, calories, findAllergens } from '../js/rules.js';
+import { rate, calories, freeFrom, findAllergens } from '../js/rules.js';
 import { findAdditives, lookupAdditive } from '../js/additives.js';
 import { normalise, expandUpcE } from '../js/barcode.js';
 import { toProduct } from '../js/openfoodfacts.js';
@@ -74,4 +74,20 @@ test('calories', () => {
   assert.equal(calories(make({})), null);
   assert.equal(calories(make({ kcal: 0 }, { serving: 330 })).perPortion, 0);
   assert.equal(Math.round(toProduct('1', { nutriments: { energy_100g: 1000 } }).n.kcal), 239);
+});
+test('gluten and lactose', () => {
+  const f = o => freeFrom(make({}, o)).map(x => x.level).join();
+  assert.equal(f({ ingredients: 'Wheat flour, whey' }), 'red,red');
+  assert.equal(f({ ingredients: 'Rice, salt' }), 'none,none', 'absence is not a free-from claim');
+  assert.equal(f({ ingredients: 'Rice', labels: ['no-gluten', 'no-lactose'] }), 'green,green');
+  assert.equal(f({ ingredients: 'Lactose-free milk', labels: ['no-lactose'] }), 'none,green');
+  assert.match(freeFrom(make({}, { ingredients: 'Milk', labels: ['no-lactose'] }))[1].why, /not safe for a milk allergy/);
+  assert.equal(f({ ingredients: 'Gluten-free oats', labels: ['no-gluten'] }), 'amber,none');
+  assert.equal(f({ ingredients: 'Rice. May contain wheat and milk' }), 'amber,amber');
+  assert.equal(f({ ingredients: 'Buckwheat, coconut milk' }), 'none,none');
+  assert.equal(f({ ingredients: '', water: true }), 'green,green');
+  const foreign = { ingredients: 'Weizenmehl', english: false };
+  assert.match(freeFrom(make({}, foreign))[0].title, /Can’t tell/);
+  assert.equal(level({ fat: 0, sat: 0, sugars: 0, salt: 0 }, foreign, ['gluten']), 'none', 'unreadable list is never green with an avoid list');
+  assert.deepEqual(toProduct('1', { labels_tags: ['en:no-gluten', 'en:organic'] }).labels, ['no-gluten']);
 });

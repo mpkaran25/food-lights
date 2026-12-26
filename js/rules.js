@@ -62,8 +62,8 @@ export function rateNutrient(key, product) {
   return { key, level, value, portion, perPortion, byPortion, guessed, high };
 }
 
-/** Remove "coconut milk", "cocoa butter" and similar, which aren't dairy. */
-const plantOnly = t => t.replace(/\b(cocoa|cacao|shea|peanut|nut|almond|coconut|oat|soya?|rice) (butter|milk|cream)\b/gi, '$1');
+/** Remove "gluten-free", "coconut milk", "cocoa butter" and similar, which aren't dairy. */
+const plantOnly = t => t.replace(/\b(gluten|lactose|dairy|milk)[\s-]free\b/gi, '').replace(/\b(cocoa|cacao|shea|peanut|nut|almond|coconut|oat|soya?|rice) (butter|milk|cream)\b/gi, '$1');
 
 export function findAllergens(product) {
   const [main, ...rest] = plantOnly(product.ingredients || '').split(/\bmay (?:also )?contain\b/i);
@@ -74,6 +74,26 @@ export function findAllergens(product) {
   }
   for (const id of contains) traces.delete(id);
   return { contains, traces };
+}
+
+/** False when nothing on record could reveal an allergen: no ingredients, or a language the word lists can't read. */
+const canCheck = p => !!p.water || p.allergens.length > 0 || (!!p.ingredients && p.english !== false);
+
+/** Gluten and lactose status. Only a claim on the pack counts as "free". */
+export function freeFrom(product) {
+  const { contains, traces } = findAllergens(product), labels = product.labels || [];
+  const check = (id, claim, name, source, has) => {
+    const say = (level, title, why) => ({ id: name, level, title, why });
+    if (labels.includes(claim)) return contains.has(id) && name === 'gluten'
+      ? say('amber', 'Labelled gluten-free', 'But a grain that can contain gluten is also listed. Check the pack.')
+      : say('green', `Labelled ${name}-free`, contains.has(id) ? 'Still contains milk, so it’s not safe for a milk allergy.' : 'This claim is recorded from the pack.');
+    if (contains.has(id)) return say('red', has, name === 'gluten' ? 'A grain containing gluten is listed.' : 'Milk is listed and the pack isn’t recorded as lactose-free.');
+    if (traces.has(id)) return say('amber', `May contain traces of ${source}`, 'The pack carries a warning.');
+    if (product.water) return say('green', `Naturally ${name}-free`, 'This is plain water.');
+    if (!canCheck(product)) return say('none', `Can’t tell about ${name}`, 'There’s no ingredients list this app can check.');
+    return say('none', `No ${source} listed`, `But it isn’t recorded as ${name}-free, so check the pack.`);
+  };
+  return [check('gluten', 'no-gluten', 'gluten', 'gluten', 'Contains gluten'), check('milk', 'no-lactose', 'lactose', 'milk', 'Likely contains lactose')];
 }
 
 export function rate(product, avoid = []) {
@@ -127,7 +147,7 @@ export function rate(product, avoid = []) {
   const hits = avoid.filter(id => contains.has(id)), traceHits = avoid.filter(id => traces.has(id));
   const allergy = hits.length ? { level: 'red', text: 'On your avoid list: ' + hits.map(name).join(', ') }
     : traceHits.length ? { level: 'amber', text: 'May contain traces of ' + traceHits.map(name).join(', ') }
-    : avoid.length && !text && !product.water ? { level: 'none', text: 'No ingredients listed, so your avoid list can’t be checked' } : null;
+    : avoid.length && !canCheck(product) ? { level: 'none', text: 'There’s no ingredients list this app can check against your avoid list' } : null;
   if (hits.length) level = 'red';
   else if (traceHits.length && level === 'green') level = 'amber';
   else if (allergy?.level === 'none' && level === 'green') level = 'none';

@@ -1,6 +1,6 @@
 import { ALLERGENS } from './rules.js';
 const FIELDS = ['product_name', 'product_name_en', 'brands', 'quantity', 'product_quantity_unit', 'serving_quantity', 'nutriments', 'ingredients_text',
-  'ingredients_text_en', 'additives_tags', 'allergens_tags', 'traces_tags', 'nova_group', 'categories_tags', 'image_front_small_url'];
+  'ingredients_text_en', 'additives_tags', 'allergens_tags', 'traces_tags', 'labels_tags', 'lang', 'nova_group', 'categories_tags', 'image_front_small_url'];
 
 const num = v => { const n = typeof v === 'string' ? parseFloat(v) : v; return typeof n === 'number' && n >= 0 && Number.isFinite(n) ? n : undefined; };
 const tags = v => (Array.isArray(v) ? v : []).map(t => String(t).replace(/^\w\w:/, ''));
@@ -25,6 +25,7 @@ export function toProduct(code, p) {
     ingredients: String(p.ingredients_text_en || p.ingredients_text || '').replace(/_/g, ''),
     additives: tags(p.additives_tags).filter(t => /^e\d{3,4}/.test(t)),
     allergens: tags(p.allergens_tags).filter(t => t in ALLERGENS), traces: tags(p.traces_tags).filter(t => t in ALLERGENS),
+    labels: tags(p.labels_tags).filter(t => t === 'no-gluten' || t === 'no-lactose'), english: !!p.ingredients_text_en || p.lang === 'en',
     nova, alcohol: num(x.alcohol_100g ?? x.alcohol) || 0,
     water: cats.includes('waters') && nova !== 4 && !tags(p.additives_tags).length && !(num(x.sugars_100g) > 0),
     baby: cats.some(c => /^baby-(foods|milks)/.test(c)),
