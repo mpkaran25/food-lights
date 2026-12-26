@@ -1,0 +1,195 @@
+import { rate, ALLERGENS, NUTRIENTS } from './rules.js';
+import { normalise } from './barcode.js';
+import { fetchProduct } from './openfoodfacts.js';
+import { startCamera, decodePhoto } from './scanner.js';
+
+const app = document.getElementById('app');
+const ICONS = { green: 'M5 13l5 5L19 7', amber: 'M12 5v8M12 18v.5', red: 'M6 6l12 12M18 6L6 18', none: 'M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2M12 18v.5' };
+const WORDS = { green: 'Green', amber: 'Amber', red: 'Red', none: 'Not rated' };
+
+/** Build DOM safely: strings always become text, never markup. */
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k in el) el[k] = v; else el.setAttribute(k, v);
+  }
+  el.append(...kids.flat(3).filter(k => k != null && k !== false));
+  return el;
+}
+function icon(level, cls = '') {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS(s.namespaceURI, 'path');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', cls); s.setAttribute('aria-hidden', 'true');
+  p.setAttribute('d', ICONS[level]); s.append(p); return s;
+}
+const lamp = level => h('span', { className: 'lamp ' + level, role: 'img', ariaLabel: WORDS[level] }, icon(level));
+const signal = () => h('div', { className: 'signal', ariaHidden: 'true' }, ['red', 'amber', 'green'].map(l => h('i', { className: l, style: l === 'amber' ? 'color:#1c1540' : '' }, icon(l))));
+const fmt = v => v === undefined ? '–' : (v < 10 ? Math.round(v * 100) / 100 : Math.round(v * 10) / 10).toLocaleString();
+
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('fl-' + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('fl-' + k, JSON.stringify(v)); } catch { /* storage full or off: the app still works */ } },
+};
+const history_ = () => store.get('history', []);
+const remember = product => store.set('history', [{ product, at: Date.now() }, ...history_().filter(x => x.product.code !== product.code)].slice(0, 100));
+const avoid = () => store.get('avoid', []);
+
+let cleanup = () => {};
+const go = hash => { if (location.hash === '#' + hash) route(); else location.hash = hash; };
+function show(...kids) { app.replaceChildren(...kids.filter(Boolean)); scrollTo(0, 0); app.focus({ preventScroll: true }); }
+const back = (label = 'Home') => h('button', { type: 'button', onclick: () => go('') }, '‹ ' + label);
+
+function home() {
+  const err = h('p', { className: 'err', role: 'alert' });
+  const input = h('input', { id: 'code', inputMode: 'numeric', autocomplete: 'off', placeholder: 'Barcode number', ariaLabel: 'Barcode number' });
+  const list = history_(), av = avoid();
+  show(
+    h('div', { className: 'hero' },
+      h('div', { className: 'top' }, 'Food Lights', h('button', { type: 'button', onclick: () => go('avoid') }, av.length ? `Avoid list (${av.length})` : 'Set avoid list')),
+      signal(), h('h1', {}, 'Is it good to eat?'),
+      h('button', { type: 'button', className: 'primary', onclick: () => go('scan') }, 'Scan a barcode')),
+    h('section', {},
+      h('form', { style: 'margin:0', className: 'code', onsubmit: e => {
+        e.preventDefault();
+        const code = normalise(input.value);
+        if (code) go('p-' + code); else err.textContent = 'Check the number. Type every digit printed under the bars.';
+      } }, input, h('button', {}, 'Look up')), err),
+    h('section', {}, h('h2', {}, 'Recent scans'),
+      list.length ? h('ul', { className: 'hist' }, list.slice(0, 30).map(({ product }) => {
+        const r = rate(product, av);
+        return h('li', {}, h('button', { type: 'button', onclick: () => go('p-' + product.code) }, lamp(r.level),
+          h('div', {}, h('b', {}, product.name), h('span', { className: 'soft' }, r.verdict + (product.brand ? ', ' + product.brand : '')))));
+      })) : h('p', { className: 'soft' }, 'Foods you scan are kept here, so you can check them again without signal.')),
+    h('div', { className: 'end soft' }, installHint(), h('button', { type: 'button', style: 'width:100%;margin-top:14px', onclick: () => go('label') }, 'Type in a label instead')));
+}
+function installHint() {
+  const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  return !installed && /iPhone|iPad/.test(navigator.userAgent) && h('p', {}, 'To install: in Safari, tap Share, then Add to Home Screen.');
+}
+
+async function scan() {
+  const video = h('video', { muted: true, playsInline: true, autoplay: true }); video.setAttribute('playsinline', '');
+  const msg = h('p', { role: 'status' }, 'Starting the camera…');
+  const torchBtn = h('button', { type: 'button', hidden: true }, 'Light on');
+  const photo = h('input', { type: 'file', accept: 'image/*', onchange: async () => {
+    const file = photo.files[0]; if (!file) return;
+    msg.textContent = 'Reading the photo…';
+    const code = await decodePhoto(file).catch(() => null);
+    photo.value = '';
+    if (code) go('p-' + code); else msg.textContent = 'No barcode found in that photo. Try again with the bars sharp and filling the frame.';
+  } });
+  show(h('div', { className: 'scan' }, video, h('div', { className: 'bar' }, back('Cancel'), torchBtn), h('div', { className: 'aim' }),
+    h('div', { className: 'foot' }, msg, h('label', { className: 'btn' }, 'Use a photo instead', photo))));
+  let cam, gone = false;
+  const slow = setTimeout(() => { if (cam) msg.textContent = 'Still looking. Move the pack back a little and tilt it away from glare.'; }, 9000);
+  cleanup = () => { gone = true; clearTimeout(slow); cam?.stop(); };
+  try {
+    cam = await startCamera(video, code => { navigator.vibrate?.(60); location.replace('#p-' + code); });
+    if (gone) return cam.stop();
+    msg.textContent = 'Hold the barcode inside the frame, about 20 cm away.';
+    if (cam.torch) {
+      let on = false; torchBtn.hidden = false;
+      torchBtn.onclick = () => cam.torch(!on).then(() => { on = !on; torchBtn.textContent = on ? 'Light off' : 'Light on'; }).catch(() => { torchBtn.hidden = true; });
+    }
+  } catch (e) {
+    if (gone) return;
+    msg.textContent = e.name === 'NotAllowedError' ? 'Camera access is off. Allow it in Settings, Apps, Safari, Camera, then reopen the app. Or take a photo.'
+      : 'The live camera isn’t available here. Take a photo of the barcode instead.';
+  }
+}
+
+async function product(code) {
+  const saved = history_().find(x => x.product.code === code)?.product;
+  if (saved?.source === 'manual') return result(saved);
+  let gone = false; cleanup = () => { gone = true; };
+  show(h('div', { className: 'wait', role: 'status' }, signal(), 'Looking up the ingredients…'));
+  let p, offline = false;
+  try { p = await fetchProduct(code); } catch { offline = true; }
+  if (gone) return;
+  if (p) { remember(p); return result(p); }
+  if (saved) return result(saved, 'Showing the saved copy. ' + (offline ? 'The food database can’t be reached right now.' : 'This barcode is no longer in the database.'));
+  show(h('section', { className: 'page' }, h('div', { className: 'bar' }, back()),
+    h('h1', {}, offline ? 'Can’t reach the food database' : 'This food isn’t in the database'),
+    h('p', { style: 'margin-bottom:20px' }, offline ? 'Check your signal and try again, or type in the details from the pack.' : `Nobody has added barcode ${code} yet. Type in the details from the pack to rate it.`),
+    h('div', { className: 'row' }, offline && h('button', { type: 'button', className: 'primary', onclick: route }, 'Try again'),
+      h('button', { type: 'button', className: offline ? '' : 'primary', onclick: () => go('label-' + code) }, 'Type in the label'),
+      h('button', { type: 'button', onclick: () => go('scan') }, 'Scan another'))));
+}
+
+function result(p, notice) {
+  const r = rate(p, avoid()), unit = p.isDrink ? 'ml' : 'g';
+  const active = r.watch.filter(w => w.level === 'red' || w.level === 'amber'), rest = r.watch.filter(w => !active.includes(w));
+  const item = w => h('li', {}, lamp(w.level), h('div', {}, h('b', {}, w.name || w.e.toUpperCase()), w.e && w.name && h('small', {}, ' ' + w.e.toUpperCase()), h('p', { className: 'soft' }, w.why)));
+  const names = s => [...s].map(id => ALLERGENS[id][0].toLowerCase()).join(', ');
+  const portion = x => x.level === 'none' ? 'Not on the label data' : x.portion ? `${fmt(x.perPortion)} g in ${x.guessed ? 'a 250 ml glass' : `a ${fmt(x.portion)} ${unit} portion`}` : '';
+  const reasons = r.reasons.length ? r.reasons : [{ text: 'Low in sugars, saturated fat and salt' }];
+  show(
+    h('header', { className: 'verdict ' + r.level }, h('div', { className: 'bar' }, back(), h('button', { type: 'button', onclick: () => go('scan') }, 'Scan another')),
+      icon(r.level, 'big'), h('h1', {}, r.verdict), r.allergy && h('p', { className: 'note' }, r.allergy.text),
+      h('ul', {}, reasons.map(x => h('li', {}, x.text)))),
+    h('section', { className: 'prod' }, p.image && h('img', { src: p.image, alt: '', onerror: e => e.target.remove() }), h('div', {}, h('h2', {}, p.name), p.brand && h('p', { className: 'soft' }, p.brand))),
+    (notice || p.baby) && h('section', {}, notice && h('p', { className: 'soft' }, notice), p.baby && h('p', { className: 'note' }, 'This is a baby food. These limits are for adults and older children, so don’t rely on the rating.')),
+    h('section', {}, h('h2', {}, `Nutrition per 100 ${unit}`), h('dl', { className: 'nut' }, r.nutrients.map(x =>
+      h('div', {}, lamp(x.level), h('dt', {}, NUTRIENTS[x.key], portion(x) && h('small', {}, portion(x))), h('dd', {}, x.value === undefined ? '–' : fmt(x.value) + ' g')))),
+      h('p', { className: 'soft' }, [p.n.kcal !== undefined && `${Math.round(p.n.kcal)} kcal`, p.n.fibre !== undefined && `fibre ${fmt(p.n.fibre)} g`, p.n.protein !== undefined && `protein ${fmt(p.n.protein)} g`].filter(Boolean).join(', '))),
+    h('section', {}, h('h2', {}, 'Ingredients'),
+      active.length ? h('ul', { className: 'watch' }, active.map(item)) : h('p', { className: 'soft' }, p.ingredients ? 'Nothing here this app flags.' : 'No ingredients are listed for this food.'),
+      p.ingredients && h('p', { className: 'text' }, p.ingredients),
+      r.contains.size > 0 && h('p', { className: 'text' }, h('b', {}, 'Contains: '), names(r.contains)),
+      r.traces.size > 0 && h('p', { className: 'text' }, h('b', {}, 'May contain: '), names(r.traces)),
+      p.nova && h('p', { className: 'text' }, h('b', {}, 'Processing: '), ['', 'unprocessed or minimally processed', 'culinary ingredient', 'processed', 'ultra-processed'][p.nova]),
+      rest.length > 0 && h('details', {}, h('summary', {}, `Other additives (${rest.length})`), h('ul', { className: 'watch' }, rest.map(item)))),
+    h('section', {}, h('details', {}, h('summary', {}, 'How this rating works'),
+      h('p', { className: 'text soft' }, 'Sugars, saturated fat and salt are checked against the UK front-of-pack traffic light limits. Red values, additives of concern and ultra-processing push a food towards red; fibre pulls it back. The overall light is this app’s own summary, not an official score or medical advice.'))),
+    h('div', { className: 'end soft' }, h('p', {}, 'If you have an allergy, always check the pack. Recipes change and records can be wrong.'),
+      p.source === 'off' ? h('p', { style: 'margin-top:10px' }, 'Data from ', h('a', { href: 'https://world.openfoodfacts.org/product/' + p.code, target: '_blank', rel: 'noopener' }, 'Open Food Facts'), ', added by volunteers.')
+        : h('button', { type: 'button', style: 'width:100%;margin-top:14px', onclick: () => go('label-' + p.code) }, 'Edit this label')));
+}
+
+function label(code) {
+  const old = history_().find(x => x.product.code === code && x.product.source === 'manual')?.product;
+  const err = h('p', { className: 'err', role: 'alert' });
+  const field = (id, text, v) => h('label', {}, h('span', {}, text), h('input', { id, inputMode: 'decimal', autocomplete: 'off', value: v ?? '' }));
+  const f = h('form', { onsubmit: e => {
+    e.preventDefault();
+    const n = {}, val = id => f.querySelector('#' + id).value.trim();
+    for (const [id, name] of [['sugars', 'Sugars'], ['sat', 'Saturated fat'], ['fat', 'Total fat'], ['salt', 'Salt or sodium'], ['fibre', 'Fibre']]) {
+      const raw = val(id).replace(',', '.'); if (!raw) continue;
+      const v = Number(raw) * (id === 'salt' && val('unit') === 'mg' ? 0.0025 : 1);
+      if (!(v >= 0 && v <= 100)) { err.textContent = `${name} must be a number of grams per 100 g, up to 100.`; return; }
+      n[id] = v;
+    }
+    const ingredients = val('ingredients');
+    if (!Object.keys(n).length && !ingredients) { err.textContent = 'Enter the nutrition values or the ingredients first.'; return; }
+    const p = { code: code || 'own' + Date.now(), source: 'manual', name: val('name') || 'My food', brand: '', image: '', isDrink: val('kind') === 'drink', n, ingredients, additives: [], allergens: [], traces: [], alcohol: 0 };
+    remember(p); location.replace('#p-' + p.code);
+  } },
+    h('label', {}, h('span', {}, 'Food name'), h('input', { id: 'name', value: old?.name ?? '', autocomplete: 'off' })),
+    h('label', {}, h('span', {}, 'Type'), h('select', { id: 'kind' }, h('option', { value: 'food' }, 'Food (per 100 g)'), h('option', { value: 'drink', selected: !!old?.isDrink }, 'Drink (per 100 ml)'))),
+    h('div', { className: 'two' }, field('sugars', 'Sugars (g)', old?.n.sugars), field('sat', 'Saturated fat (g)', old?.n.sat), field('fat', 'Total fat (g)', old?.n.fat), field('fibre', 'Fibre (g)', old?.n.fibre),
+      field('salt', 'Salt or sodium', old?.n.salt), h('label', {}, h('span', {}, 'Measured as'), h('select', { id: 'unit' }, h('option', { value: 'g' }, 'Salt, g'), h('option', { value: 'mg' }, 'Sodium, mg')))),
+    h('label', {}, h('span', {}, 'Ingredients'), h('textarea', { id: 'ingredients', rows: 5, value: old?.ingredients ?? '' }),
+      h('small', {}, 'On iPhone, tap in the box and choose Scan Text to copy them with the camera.')),
+    err, h('button', { className: 'primary' }, 'Rate this food'));
+  show(h('section', { className: 'page' }, h('div', { className: 'bar' }, back()), h('h1', {}, 'Type in the label'), h('p', { className: 'soft' }, 'Use the “per 100 g” or “per 100 ml” column. Leave blank anything that isn’t printed.'), f), h('div', { className: 'end' }));
+}
+
+function avoidList() {
+  const on = new Set(avoid());
+  show(h('section', { className: 'page' }, h('div', { className: 'bar' }, back()), h('h1', {}, 'Avoid list'),
+    h('p', { style: 'margin-bottom:16px' }, 'Foods containing anything you tick show red, whatever their nutrition.'),
+    Object.entries(ALLERGENS).map(([id, [name]]) => h('label', { className: 'check' }, h('input', { type: 'checkbox', checked: on.has(id), onchange: e => { e.target.checked ? on.add(id) : on.delete(id); store.set('avoid', [...on]); } }), name))),
+    h('div', { className: 'end soft' }, 'Changes save as you tick. Records can be incomplete, so always read the pack too.'));
+}
+
+function route() {
+  cleanup(); cleanup = () => {};
+  const [view, ...r] = location.hash.slice(1).split('-'), arg = r.join('-');
+  if (view === 'scan') scan(); else if (view === 'p' && /^(own)?\d+$/.test(arg)) product(arg);
+  else if (view === 'label') label(/^(own)?\d+$/.test(arg) ? arg : ''); else if (view === 'avoid') avoidList(); else home();
+}
+addEventListener('hashchange', route);
+// iOS freezes the camera when the app goes to the background, so restart it on return.
+document.addEventListener('visibilitychange', () => { if (location.hash === '#scan') document.hidden ? cleanup() : route(); });
+route();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
