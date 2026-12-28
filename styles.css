@@ -85,3 +85,15 @@ form { display: grid; gap: 16px; margin-top: 20px; } label > span { display: blo
 .wait .signal { height: 110px; width: 220px; padding: 0; } .wait i { animation: blink 1.2s infinite; } .wait i:nth-child(2) { animation-delay: .2s; } .wait i:nth-child(3) { animation-delay: .4s; }
 @keyframes blink { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .wait i { animation: none; } }
+
+/* Trolley */
+.plain { background: var(--violet); }
+.cart { width: 100%; display: flex; align-items: center; gap: 14px; text-align: left; font-weight: 400; } .cart > span:last-child { flex: 1; } .cart b, .cart .soft { display: block; }
+.tag { color: #fff; border-radius: 8px; padding: 9px 10px 5px; font-size: 22px; font-weight: 800; line-height: 1; } .tag.amber { color: #1c1540; }
+.add { display: flex; gap: 10px; } .add > button { flex: 1; overflow-wrap: anywhere; }
+.step { flex: none; display: flex; align-items: center; background: var(--field); border-radius: 12px; font-weight: 700; } .step button { width: 48px; padding-inline: 0; font-size: 22px; background: none; } .step span { min-width: 24px; text-align: center; }
+.worst > li { border-top: 1px solid var(--line); padding: 12px 0; } .line { display: flex; gap: 12px; align-items: center; } .line b:nth-child(2) { flex: 1; overflow-wrap: anywhere; }
+.worst .hist { padding-left: 46px; margin-top: 6px; } .worst .hist button { border: 0 !important; padding: 6px 0; }
+.items li { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding: 8px 0; } .items .name { flex: 1; background: none; padding: 6px 0; text-align: left; font-weight: 400; overflow-wrap: anywhere; } .name b, .name span { display: block; }
+.shops li { display: grid; grid-template-columns: 62px 1fr 48px; gap: 10px; align-items: center; padding: 6px 0; } .shops div { background: var(--field); border-radius: 5px; height: 18px; overflow: hidden; } .shops i { display: block; height: 100%; } .shops > li > b { text-align: right; }
+.hist p.soft { white-space: normal; }

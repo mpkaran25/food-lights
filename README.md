@@ -24,6 +24,13 @@ It is a web app: no Mac, Xcode or App Store account needed.
 
 The overall light is this app's own summary. It is not medical advice, and allergy sufferers must check the pack.
 
+## Trolley and swaps
+
+- **Trolley score**: the plain average of every scored item, by pack. Finished shops are kept on the phone to show progress.
+- **Healthier swaps**: foods of a similar type scoring at least 10 points more, from `data/swaps.json`. Avoid-list foods are never suggested.
+- `data/swaps.json` is a list of popular UK products made by `node tools/build-swaps.mjs <cache-folder>`. Rebuild it when the scoring rules change.
+  It is derived from Open Food Facts and is available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
+
 ## Development
 
 No build step. `npm start` serves it at http://localhost:8080 and `npm test` runs the rating tests.

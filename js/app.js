@@ -1,5 +1,6 @@
 import { rate, calories, freeFrom, ALLERGENS, NUTRIENTS } from './rules.js';
 import { fodmap } from './fodmap.js';
+import { summarise, scoreAfter, findSwaps, levelOf, SHOPS } from './trolley.js';
 import { normalise } from './barcode.js';
 import { fetchProduct } from './openfoodfacts.js';
 import { startCamera, decodePhoto } from './scanner.js';
@@ -35,6 +36,26 @@ const history_ = () => store.get('history', []);
 const remember = product => store.set('history', [{ product, at: Date.now() }, ...history_().filter(x => x.product.code !== product.code)].slice(0, 100));
 const avoid = () => store.get('avoid', []);
 
+const trolley = () => store.get('trolley', []);
+const setTrolley = items => store.set('trolley', items);
+function setQty(p, qty) {
+  const items = trolley(), old = items.find(x => x.product.code === p.code);
+  if (old) old.qty = qty; else items.push({ product: p, qty });
+  setTrolley(items.filter(x => x.qty > 0));
+}
+let swapsReady;
+const swapData = () => swapsReady ||= fetch('data/swaps.json').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).catch(e => { swapsReady = undefined; throw e; });
+let swappingOut = null; // the trolley item a tapped swap would replace
+
+// Counts each scanned barcode once, so a tester can report how often a scan worked. Stays on this phone.
+let counting = false;
+function count(code, outcome) {
+  if (!counting) return;
+  counting = false;
+  store.set('scans', { ...store.get('scans', {}), [code]: outcome });
+}
+const lookUp = () => { counting = true; swappingOut = null; };
+
 let cleanup = () => {};
 const go = hash => { if (location.hash === '#' + hash) route(); else location.hash = hash; };
 function show(...kids) { app.replaceChildren(...kids.filter(Boolean)); scrollTo(0, 0); app.focus({ preventScroll: true }); }
@@ -43,7 +64,7 @@ const back = (label = 'Home') => h('button', { type: 'button', onclick: () => go
 function home() {
   const err = h('p', { className: 'err', role: 'alert' });
   const input = h('input', { id: 'code', inputMode: 'numeric', autocomplete: 'off', placeholder: 'Barcode number', ariaLabel: 'Barcode number' });
-  const list = history_(), av = avoid();
+  const list = history_(), av = avoid(), t = summarise(trolley(), av);
   show(
     h('div', { className: 'hero' },
       h('div', { className: 'top' }, 'Food Lights', h('button', { type: 'button', onclick: () => go('avoid') }, av.length ? `Avoid list (${av.length})` : 'Set avoid list')),
@@ -53,19 +74,29 @@ function home() {
       h('form', { style: 'margin:0', className: 'code', onsubmit: e => {
         e.preventDefault();
         const code = normalise(input.value);
-        if (code) go('p-' + code); else err.textContent = 'Check the number. Type every digit printed under the bars.';
+        if (code) { lookUp(); go('p-' + code); } else err.textContent = 'Check the number. Type every digit printed under the bars.';
       } }, input, h('button', {}, 'Look up')), err),
+    h('section', {}, h('button', { type: 'button', className: 'cart', onclick: () => go('trolley') }, t.score !== null && h('span', { className: 'tag ' + t.level }, t.score + '%'),
+      h('span', {}, h('b', {}, 'Your trolley'), h('span', { className: 'soft' }, t.total ? `${t.total} ${t.total === 1 ? 'item' : 'items'}` : store.get('shops', []).length ? 'Empty. See your past shops.' : 'Add foods as you shop to score the whole lot.')))),
     h('section', {}, h('h2', {}, 'Recent scans'),
       list.length ? h('ul', { className: 'hist' }, list.slice(0, 30).map(({ product }) => {
         const r = rate(product, av);
-        return h('li', {}, h('button', { type: 'button', onclick: () => go('p-' + product.code) }, lamp(r.level),
+        return h('li', {}, h('button', { type: 'button', onclick: () => { swappingOut = null; go('p-' + product.code); } }, lamp(r.level),
           h('div', {}, h('b', {}, product.name), h('span', { className: 'soft' }, r.verdict + (product.brand ? ', ' + product.brand : ''))), r.score !== null && h('b', { className: 'pc' }, r.score + '%')));
       })) : h('p', { className: 'soft' }, 'Foods you scan are kept here, so you can check them again without signal.')),
-    h('div', { className: 'end soft' }, installHint(), h('button', { type: 'button', style: 'width:100%;margin-top:14px', onclick: () => go('label') }, 'Type in a label instead')));
+    h('div', { className: 'end soft' }, installHint(), h('button', { type: 'button', style: 'width:100%;margin-top:14px', onclick: () => go('label') }, 'Type in a label instead'), scanReport()));
 }
 function installHint() {
   const installed = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
   return !installed && /iPhone|iPad/.test(navigator.userAgent) && h('p', {}, 'To install: in Safari, tap Share, then Add to Home Screen.');
+}
+
+function scanReport() {
+  const all = Object.values(store.get('scans', {})), n = k => all.filter(x => x === k).length;
+  if (!all.length) return null;
+  const text = `${all.length} different barcodes looked up: ${n('ok')} rated (${Math.round(n('ok') / all.length * 100)}%), ${n('partial')} without enough data, ${n('missing')} not in the database.`;
+  const copy = h('button', { type: 'button', style: 'width:100%', onclick: () => navigator.clipboard.writeText('Food Lights scan results. ' + text).then(() => { copy.textContent = 'Copied'; }, () => { copy.textContent = 'Couldn’t copy. Select the text above.'; }) }, 'Copy scan results');
+  return h('details', {}, h('summary', {}, 'Scan results'), h('p', { style: 'margin-bottom:12px' }, text), copy);
 }
 
 async function scan() {
@@ -77,7 +108,7 @@ async function scan() {
     msg.textContent = 'Reading the photo…';
     const code = await decodePhoto(file).catch(() => null);
     photo.value = '';
-    if (code) go('p-' + code); else msg.textContent = 'No barcode found in that photo. Try again with the bars sharp and filling the frame.';
+    if (code) { lookUp(); go('p-' + code); } else msg.textContent = 'No barcode found in that photo. Try again with the bars sharp and filling the frame.';
   } });
   show(h('div', { className: 'scan' }, video, h('div', { className: 'bar' }, back('Cancel'), torchBtn), h('div', { className: 'aim' }),
     h('div', { className: 'foot' }, msg, h('label', { className: 'btn' }, 'Use a photo instead', photo))));
@@ -85,7 +116,7 @@ async function scan() {
   const slow = setTimeout(() => { if (cam) msg.textContent = 'Still looking. Move the pack back a little and tilt it away from glare.'; }, 9000);
   cleanup = () => { gone = true; clearTimeout(slow); cam?.stop(); };
   try {
-    cam = await startCamera(video, code => { navigator.vibrate?.(60); location.replace('#p-' + code); });
+    cam = await startCamera(video, code => { navigator.vibrate?.(60); lookUp(); location.replace('#p-' + code); });
     if (gone) return cam.stop();
     msg.textContent = 'Hold the barcode inside the frame, about 20 cm away.';
     if (cam.torch) {
@@ -107,7 +138,9 @@ async function product(code) {
   let p, offline = false;
   try { p = await fetchProduct(code); } catch { offline = true; }
   if (gone) return;
-  if (p) { remember(p); return result(p); }
+  if (p) { count(code, rate(p).level === 'none' ? 'partial' : 'ok'); remember(p); return result(p); }
+  if (!offline) count(code, 'missing');
+  counting = false;
   if (saved) return result(saved, 'Showing the saved copy. ' + (offline ? 'The food database can’t be reached right now.' : 'This barcode is no longer in the database.'));
   show(h('section', { className: 'page' }, h('div', { className: 'bar' }, back()),
     h('h1', {}, offline ? 'Can’t reach the food database' : 'This food isn’t in the database'),
@@ -127,6 +160,77 @@ function energy(p, unit) {
     h('p', { className: 'soft' }, `${c.daily}% of an adult’s 2,000 kcal a day.` + (c.portion ? ` ${kcal(c.per100)} kcal per 100 ${unit}.` : ''))));
 }
 
+function trolleyButton(p) {
+  const box = h('div', { className: 'add' }), out = swappingOut !== p.code && trolley().find(x => x.product.code === swappingOut);
+  const draw = () => {
+    const qty = trolley().find(x => x.product.code === p.code)?.qty || 0;
+    if (qty) return box.replaceChildren(stepper(p, qty, draw), h('button', { type: 'button', onclick: () => go('trolley') }, 'View trolley'));
+    box.replaceChildren(h('button', { type: 'button', className: 'primary', onclick: () => {
+      if (out) { setTrolley(trolley().filter(x => x.product.code !== out.product.code)); setQty(p, out.qty); swappingOut = null; } else setQty(p, 1);
+      draw();
+    } }, out ? `Swap for ${out.product.name}` : 'Add to trolley'));
+  };
+  draw();
+  return h('section', {}, box);
+}
+function stepper(p, qty, after) {
+  const set = n => () => { setQty(p, n); after(); };
+  return h('div', { className: 'step' }, h('button', { type: 'button', ariaLabel: qty === 1 ? `Remove ${p.name}` : `One fewer ${p.name}`, onclick: set(qty - 1) }, '−'),
+    h('span', { ariaLabel: `${qty} in trolley` }, String(qty)), h('button', { type: 'button', ariaLabel: `One more ${p.name}`, onclick: set(qty + 1) }, '+'));
+}
+const swapRow = (s, from) => h('li', {}, h('button', { type: 'button', onclick: () => { swappingOut = from; go('p-' + s.code); } }, lamp(levelOf(s.score)),
+  h('div', {}, h('b', {}, s.name), h('span', { className: 'soft' }, [s.brand, s.shops.length ? 'seen at ' + s.shops.slice(0, 3).map(i => SHOPS[i]).join(', ') : ''].filter(Boolean).join(', '))), h('b', { className: 'pc' }, s.score + '%')));
+
+function swapsFor(p, r) {
+  if (!p.categories?.length || r.score >= 90 || (r.score === null && r.verdict !== 'Not for you')) return null;
+  const box = h('section', {}, h('h2', {}, 'Healthier swaps'), h('p', { className: 'soft' }, 'Looking…'));
+  swapData().then(d => {
+    const found = findSwaps(p, r.score, d, avoid());
+    box.lastChild.replaceWith(found.length ? h('ul', { className: 'hist' }, found.map(s => swapRow(s, p.code))) : h('p', { className: 'soft' }, 'No clearly better food of this type is in the swap list yet.'));
+  }, () => { box.lastChild.textContent = 'The swap list didn’t load. Open this food again when you have signal.'; });
+  return box;
+}
+
+function trolleyView() {
+  const av = avoid(), items = trolley(), t = summarise(items, av), shops = store.get('shops', []), last = shops.at(-1);
+  const plural = n => `${n} ${n === 1 ? 'item' : 'items'}`;
+  const diff = last && t.score !== null ? t.score - last.score : null;
+  const worst = h('ul', { className: 'worst' }, t.worst.map(w => h('li', {}, h('div', { className: 'line' }, lamp(w.rating.level), h('b', {}, w.product.name), h('b', {}, w.score + '%')), h('div', { className: 'hist' }))));
+  const after = h('p', { className: 'text' });
+  if (t.worst.length) swapData().then(d => {
+    const made = [];
+    t.worst.forEach((w, i) => {
+      const [s] = findSwaps(w.product, w.score, d, av, 1), slot = worst.children[i].lastChild;
+      if (s) { made.push({ code: w.product.code, score: s.score }); slot.append(h('p', { className: 'soft' }, 'Try instead'), h('ul', {}, swapRow(s, w.product.code))); }
+      else slot.append(h('p', { className: 'soft' }, 'No clearly better food of this type is in the swap list yet.'));
+    });
+    const to = scoreAfter(t, made);
+    if (made.length && to > t.score) after.append(h('b', {}, `${made.length === 1 ? 'That swap' : `Those ${made.length} swaps`} would take your trolley from ${t.score}% to ${to}%.`));
+  }, () => {});
+  const finish = () => {
+    store.set('shops', [...shops, { at: Date.now(), score: t.score, count: t.counted, items }].slice(-52).map((s, i, a) => i === a.length - 1 ? s : { at: s.at, score: s.score, count: s.count }));
+    setTrolley([]); trolleyView();
+  };
+  const undo = () => { setTrolley(last.items); store.set('shops', shops.slice(0, -1)); trolleyView(); };
+  show(
+    h('header', { className: 'verdict ' + (items.length ? t.level : 'plain') }, h('div', { className: 'bar' }, back(), h('button', { type: 'button', onclick: () => go('scan') }, 'Scan')),
+      t.score !== null && h('div', { className: 'score' }, h('p', {}, h('b', {}, t.score + '%'), ' trolley score')),
+      h('h1', {}, items.length ? { green: 'A healthy shop', amber: 'Room to improve', red: 'Needs some swaps', none: 'Nothing scored yet' }[t.level] : 'Your trolley is empty'),
+      h('ul', {}, items.length ? [h('li', {}, plural(t.total) + (t.counted < t.total ? `, ${t.total - t.counted} not scored` : '')),
+        diff !== null && h('li', {}, diff > 0 ? `Up ${diff} points on your last shop` : diff < 0 ? `Down ${-diff} points on your last shop` : 'The same as your last shop')] .filter(Boolean)
+        : h('li', {}, 'Scan a food, then tap Add to trolley.')),
+      t.blocked.length > 0 && h('p', { className: 'note' }, 'On your avoid list: ' + t.blocked.map(b => b.product.name).join(', '))),
+    !items.length && last?.items && h('section', {}, h('p', { style: 'margin-bottom:12px' }, `Shop saved with a score of ${last.score}%.`), h('button', { type: 'button', style: 'width:100%', onclick: undo }, 'Put it back in the trolley')),
+    t.worst.length > 0 && h('section', {}, h('h2', {}, 'Dragging your score down'), worst, after),
+    items.length > 0 && h('section', {}, h('h2', {}, 'In your trolley'), h('ul', { className: 'items' }, t.rows.map(r => h('li', {},
+      h('button', { type: 'button', className: 'name', onclick: () => { swappingOut = null; go('p-' + r.product.code); } }, h('b', {}, r.product.name), h('span', { className: 'soft' }, [r.score === null ? r.rating.verdict : r.score + '%', r.product.brand].filter(Boolean).join(', '))),
+      stepper(r.product, r.qty, () => { const y = scrollY; trolleyView(); scrollTo(0, y); }))))),
+    shops.length > 0 && h('section', {}, h('h2', {}, 'Your shops'), h('ul', { className: 'shops' }, shops.slice(-8).reverse().map(s => h('li', {},
+      h('span', {}, new Date(s.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })), h('div', { ariaHidden: 'true' }, h('i', { className: levelOf(s.score), style: `width:${s.score}%` })), h('b', {}, s.score + '%'))))),
+    h('div', { className: 'end soft' }, t.score !== null && h('button', { type: 'button', className: 'primary', style: 'width:100%;margin-bottom:14px', onclick: finish }, 'Finish this shop'),
+      h('p', {}, 'The trolley score is the average of every scored item. It treats a bag of crisps and a bag of rice the same, so use it to compare your own shops.')));
+}
+
 function result(p, notice) {
   const r = rate(p, avoid()), unit = p.isDrink ? 'ml' : 'g';
   const active = r.watch.filter(w => w.level === 'red' || w.level === 'amber'), rest = r.watch.filter(w => !active.includes(w));
@@ -139,6 +243,8 @@ function result(p, notice) {
       h('div', { className: 'score' }, icon(r.level, 'big'), r.score !== null && h('p', {}, h('b', {}, r.score + '%'), ' health score')), h('h1', {}, r.verdict), r.allergy && h('p', { className: 'note' }, r.allergy.text),
       h('ul', {}, reasons.map(x => h('li', {}, x.text)))),
     h('section', { className: 'prod' }, p.image && h('img', { src: p.image, alt: '', onerror: e => e.target.remove() }), h('div', {}, h('h2', {}, p.name), p.brand && h('p', { className: 'soft' }, p.brand))),
+    trolleyButton(p),
+    swapsFor(p, r),
     (notice || p.baby) && h('section', {}, notice && h('p', { className: 'soft' }, notice), p.baby && h('p', { className: 'note' }, 'This is a baby food. These limits are for adults and older children, so don’t rely on the rating.')),
     h('section', {}, h('h2', {}, 'Gluten, lactose and FODMAPs'), h('ul', { className: 'watch free' }, [...freeFrom(p), fodmap(p)].map(x =>
       h('li', {}, lamp(x.level), h('div', {}, h('b', {}, x.title), h('p', { className: 'soft' }, x.why)))))),
@@ -208,7 +314,7 @@ function route() {
   cleanup(); cleanup = () => {};
   const [view, ...r] = location.hash.slice(1).split('-'), arg = r.join('-');
   if (view === 'scan') scan(); else if (view === 'p' && /^(own)?\d+$/.test(arg)) product(arg);
-  else if (view === 'label') label(/^(own)?\d+$/.test(arg) ? arg : ''); else if (view === 'avoid') avoidList(); else home();
+  else if (view === 'label') label(/^(own)?\d+$/.test(arg) ? arg : ''); else if (view === 'avoid') avoidList(); else if (view === 'trolley') trolleyView(); else home();
 }
 addEventListener('hashchange', route);
 // iOS freezes the camera when the app goes to the background, so restart it on return.

@@ -1,5 +1,5 @@
 import { ALLERGENS } from './rules.js';
-const FIELDS = ['product_name', 'product_name_en', 'brands', 'quantity', 'product_quantity_unit', 'serving_quantity', 'nutriments', 'ingredients_text',
+export const FIELDS = ['product_name', 'product_name_en', 'brands', 'quantity', 'product_quantity_unit', 'serving_quantity', 'nutriments', 'ingredients_text',
   'ingredients_text_en', 'additives_tags', 'allergens_tags', 'traces_tags', 'labels_tags', 'lang', 'ingredients', 'nova_group', 'categories_tags', 'image_front_small_url'];
 
 const num = v => { const n = typeof v === 'string' ? parseFloat(v) : v; return typeof n === 'number' && n >= 0 && Number.isFinite(n) ? n : undefined; };
@@ -39,6 +39,7 @@ export function toProduct(code, p) {
     additives: tags(p.additives_tags).filter(t => /^e\d{3,4}/.test(t)),
     allergens: tags(p.allergens_tags).filter(t => t in ALLERGENS), traces: tags(p.traces_tags).filter(t => t in ALLERGENS),
     labels: tags(p.labels_tags).filter(t => t === 'no-gluten' || t === 'no-lactose' || t.includes('fodmap')), english: (!!p.ingredients_text_en || p.lang === 'en') && !mislabelled,
+    categories: (Array.isArray(p.categories_tags) ? p.categories_tags : []).filter(c => /^en:/.test(c)).map(c => c.slice(3)),
     items, agedCheese: cats.includes('cheeses') && !cats.some(c => /fresh|cream-chees|cottage|ricotta|spread|processed|plant|vegan/.test(c)),
     nova, alcohol: num(x.alcohol_100g ?? x.alcohol) || 0,
     water: cats.includes('waters') && nova !== 4 && !tags(p.additives_tags).length && !(num(x.sugars_100g) > 0),
