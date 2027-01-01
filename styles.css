@@ -97,3 +97,13 @@ form { display: grid; gap: 16px; margin-top: 20px; } label > span { display: blo
 .items li { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--line); padding: 8px 0; } .items .name { flex: 1; background: none; padding: 6px 0; text-align: left; font-weight: 400; overflow-wrap: anywhere; } .name b, .name span { display: block; }
 .shops li { display: grid; grid-template-columns: 62px 1fr 48px; gap: 10px; align-items: center; padding: 6px 0; } .shops div { background: var(--field); border-radius: 5px; height: 18px; overflow: hidden; } .shops i { display: block; height: 100%; } .shops > li > b { text-align: right; }
 .hist p.soft { white-space: normal; }
+
+/* Calorie diary. Blue and violet, not red and green: eating more or less isn't a pass or fail. */
+.ate { display: grid; grid-template-columns: auto 84px auto 1fr; gap: 10px; align-items: center; } .link { min-height: 44px; padding: 0; background: none; text-decoration: underline; }
+.days { display: flex; align-items: center; gap: 8px; margin: 0 -8px 16px; } .days h1 { flex: 1; text-align: center; font-size: 38px; } .days button { background: var(--lift); color: #fff; width: 52px; padding-inline: 0; font-size: 26px; } .days button:disabled { opacity: .3; }
+.flow { display: grid; grid-template-columns: 1fr auto; gap: 4px; margin-bottom: 14px; font-size: 20px; } .flow div { grid-column: 1 / -1; height: 20px; border-radius: 6px; background: #3a2f78; overflow: hidden; display: flex; }
+i.in { background: #ffb81c; } i.base, i.used { background: #8fb7ff; } i.move { background: #d9e6ff; }
+.sum { font-size: 22px; font-weight: 750; line-height: 1.25; } .fine { font-size: 15px; margin-top: 6px; color: #d5cff0; }
+.items .x { width: 44px; min-height: 44px; padding: 0; background: none; font-size: 24px; } .items li > b { white-space: nowrap; }
+.week li { padding: 8px 0; border-top: 1px solid var(--line); } .week div { display: grid; gap: 3px; margin: 4px 0; } .week i { height: 10px; border-radius: 3px; }
+.week i.in { background: light-dark(#d99200, #ffb81c); } .week i.used { background: light-dark(#3f6fd1, #8fb7ff); }

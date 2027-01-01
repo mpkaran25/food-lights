@@ -1,6 +1,7 @@
 import { rate, calories, freeFrom, ALLERGENS, NUTRIENTS } from './rules.js';
 import { fodmap } from './fodmap.js';
 import { summarise, scoreAfter, findSwaps, levelOf, SHOPS } from './trolley.js';
+import { EXERCISES, ACTIVITY, DEFAULT_KG, parseWeight, parseHeight, dailyUse, exerciseKcal, dayTotals, dayKey, shiftDay } from './diary.js';
 import { normalise } from './barcode.js';
 import { fetchProduct } from './openfoodfacts.js';
 import { startCamera, decodePhoto } from './scanner.js';
@@ -43,6 +44,21 @@ function setQty(p, qty) {
   if (old) old.qty = qty; else items.push({ product: p, qty });
   setTrolley(items.filter(x => x.qty > 0));
 }
+const profile = () => store.get('profile', null);
+/** Add an entry to a day's 'food' or 'exercise' list. Keeps about a year. */
+function logEntry(key, kind, entry) {
+  const all = store.get('diary', {}), day = all[key] || {};
+  all[key] = { ...day, [kind]: [...(day[kind] || []), { ...entry, id: Date.now() + Math.random() }] };
+  store.set('diary', Object.fromEntries(Object.entries(all).sort().slice(-370)));
+}
+function dropEntry(key, kind, id) {
+  const all = store.get('diary', {});
+  all[key][kind] = all[key][kind].filter(x => x.id !== id);
+  if (!all[key].food?.length && !all[key].exercise?.length) delete all[key];
+  store.set('diary', all);
+}
+const number = text => text.trim() === '' ? NaN : Number(text.replace(',', '.'));
+
 let swapsReady;
 const swapData = () => swapsReady ||= fetch('data/swaps.json').then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).catch(e => { swapsReady = undefined; throw e; });
 let swappingOut = null; // the trolley item a tapped swap would replace
@@ -78,6 +94,8 @@ function home() {
       } }, input, h('button', {}, 'Look up')), err),
     h('section', {}, h('button', { type: 'button', className: 'cart', onclick: () => go('trolley') }, t.score !== null && h('span', { className: 'tag ' + t.level }, t.score + '%'),
       h('span', {}, h('b', {}, 'Your trolley'), h('span', { className: 'soft' }, t.total ? `${t.total} ${t.total === 1 ? 'item' : 'items'}` : store.get('shops', []).length ? 'Empty. See your past shops.' : 'Add foods as you shop to score the whole lot.')))),
+    h('section', { style: 'padding-top:12px' }, h('button', { type: 'button', className: 'cart', onclick: () => go('diary') }, h('span', {}, h('b', {}, 'Calorie diary'),
+      h('span', { className: 'soft' }, (d => d.eaten || d.exercise ? `Today: ${d.eaten.toLocaleString()} eaten, ${d.used.toLocaleString()} used` : 'Log what you eat and your exercise.')(dayTotals(store.get('diary', {})[dayKey()], profile())))))),
     h('section', {}, h('h2', {}, 'Recent scans'),
       list.length ? h('ul', { className: 'hist' }, list.slice(0, 30).map(({ product }) => {
         const r = rate(product, av);
@@ -157,7 +175,88 @@ function energy(p, unit) {
   return h('section', {}, h('h2', {}, 'Calories'), h('div', { className: 'kcal' },
     h('p', {}, h('b', {}, kcal(c.perPortion ?? c.per100)), ` kcal in ${c.portion ? portion : '100 ' + unit}`),
     h('div', { className: 'meter', ariaHidden: 'true' }, h('i', { style: `width:${Math.min(c.daily, 100)}%` })),
-    h('p', { className: 'soft' }, `${c.daily}% of an adult’s 2,000 kcal a day.` + (c.portion ? ` ${kcal(c.per100)} kcal per 100 ${unit}.` : ''))));
+    h('p', { className: 'soft' }, `${c.daily}% of an adult’s 2,000 kcal a day.` + (c.portion ? ` ${kcal(c.per100)} kcal per 100 ${unit}.` : ''))), ateForm(p, c, unit));
+}
+function ateForm(p, c, unit) {
+  const amount = h('input', { id: 'amount', inputMode: 'decimal', autocomplete: 'off', value: fmt(c.portion || 100).replace(/,/g, ''), ariaLabel: `Amount eaten in ${unit}` }), msg = h('p', { className: 'text', role: 'status' });
+  return h('form', { style: 'margin-top:14px;gap:0', onsubmit: e => {
+    e.preventDefault();
+    const a = number(amount.value);
+    if (!(a > 0 && a <= 3000)) { msg.textContent = `Enter how much you had, in ${unit}, up to 3,000.`; return; }
+    const kcal = Math.round(c.per100 * a / 100);
+    logEntry(dayKey(), 'food', { name: p.name, amount: `${fmt(a)} ${unit}`, kcal });
+    msg.replaceChildren(`Added ${kcal.toLocaleString()} kcal to today. `, h('button', { type: 'button', className: 'link', onclick: () => go('diary') }, 'Open diary'));
+  } }, h('div', { className: 'ate' }, h('span', {}, 'I had'), amount, h('span', {}, unit), h('button', {}, 'Add to diary')), msg);
+}
+
+let diaryDay = null; // null means today
+function diaryView() {
+  const today = dayKey(), key = diaryDay || today, all = store.get('diary', {}), day = all[key], me = profile(), t = dayTotals(day, me), n = v => Math.round(v).toLocaleString();
+  const label = k => k === today ? 'Today' : k === shiftDay(today, -1) ? 'Yesterday' : new Date(k + 'T12:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  const again = () => { const y = scrollY; diaryView(); scrollTo(0, y); };
+  const move = by => () => { const k = shiftDay(key, by); diaryDay = k === today ? null : k; diaryView(); };
+  const max = Math.max(t.eaten, t.used, 1);
+  const bar = (name, value, cls) => h('div', { className: 'flow' }, h('span', {}, name), h('b', {}, n(value) + ' kcal'), h('div', { ariaHidden: 'true' }, cls));
+  const seg = (v, c) => h('i', { className: c, style: `width:${v / max * 100}%` });
+  const entries = (kind, list) => h('ul', { className: 'items' }, list.map(x => h('li', {}, h('div', { className: 'name' }, h('b', {}, x.name), h('span', { className: 'soft' }, x.amount)), h('b', {}, n(x.kcal) + ' kcal'),
+    h('button', { type: 'button', className: 'x', ariaLabel: `Remove ${x.name}`, onclick: () => { dropEntry(key, kind, x.id); again(); } }, '×'))));
+
+  const foodErr = h('p', { className: 'err', role: 'alert' }), fName = h('input', { id: 'f-name', autocomplete: 'off' }), fKcal = h('input', { id: 'f-kcal', inputMode: 'numeric', autocomplete: 'off' });
+  const foodForm = h('details', {}, h('summary', {}, 'Add food without a barcode'), h('form', { style: 'margin-top:4px', onsubmit: e => {
+    e.preventDefault(); const k = number(fKcal.value);
+    if (!(k >= 0 && k <= 5000)) { foodErr.textContent = 'Enter the calories, up to 5,000.'; return; }
+    logEntry(key, 'food', { name: fName.value.trim() || 'Food', amount: 'Typed in', kcal: Math.round(k) }); again();
+  } }, h('div', { className: 'two' }, h('label', {}, h('span', {}, 'What was it?'), fName), h('label', {}, h('span', {}, 'Calories'), fKcal)), foodErr, h('button', {}, 'Add food')));
+
+  const exErr = h('p', { className: 'err', role: 'alert' }), est = h('p', { className: 'soft', role: 'status' });
+  const type = h('select', { id: 'e-type' }, EXERCISES.map(([id, name]) => h('option', { value: id }, name)), h('option', { value: 'own' }, 'Something else'));
+  const mins = h('input', { id: 'e-mins', inputMode: 'numeric', autocomplete: 'off', value: '30' }), own = h('input', { id: 'e-kcal', inputMode: 'numeric', autocomplete: 'off' });
+  const guess = () => { const ex = EXERCISES.find(x => x[0] === type.value), m = number(mins.value); return ex && m > 0 && m <= 1000 ? exerciseKcal(ex[2], m, me?.kg) : null; };
+  const update = () => { const g = guess(); est.textContent = own.value.trim() ? 'Using your own figure.' : g === null ? (type.value === 'own' ? 'Enter the calories from your watch or machine.' : '') : `About ${n(g)} kcal${me ? '' : `, for someone weighing ${DEFAULT_KG} kg`}.`; };
+  const exForm = h('details', {}, h('summary', {}, 'Add exercise'), h('form', { style: 'margin-top:4px', oninput: update, onsubmit: e => {
+    e.preventDefault(); const m = number(mins.value), typed = own.value.trim(), k = typed ? number(own.value) : guess();
+    if (!(m > 0 && m <= 1000)) { exErr.textContent = 'Enter the minutes, up to 1,000.'; return; }
+    if (k === null || !(k >= 0 && k <= 8000)) { exErr.textContent = 'Enter the calories used, up to 8,000.'; return; }
+    logEntry(key, 'exercise', { name: type.value === 'own' ? 'Exercise' : type.selectedOptions[0].textContent, amount: `${m} min`, kcal: Math.round(k) }); again();
+  } }, h('label', {}, h('span', {}, 'Exercise'), type), h('div', { className: 'two' }, h('label', {}, h('span', {}, 'Minutes'), mins), h('label', {}, h('span', {}, 'Calories, if known'), own)), est,
+    h('p', { className: 'soft' }, 'From an Apple Watch, use the active calories, not the total.'), exErr, h('button', {}, 'Add exercise')));
+  update();
+
+  const week = [...Array(7)].map((_, i) => shiftDay(today, i - 6)).filter(k => all[k]?.food?.length).map(k => ({ k, t: dayTotals(all[k], me) }));
+  const top = Math.max(1, ...week.map(w => Math.max(w.t.eaten, w.t.used))), gap = Math.abs(t.balance);
+  show(
+    h('header', { className: 'verdict plain' }, h('div', { className: 'bar' }, back(), h('button', { type: 'button', onclick: () => go('scan') }, 'Scan food')),
+      h('div', { className: 'days' }, h('button', { type: 'button', ariaLabel: 'Day before', onclick: move(-1) }, '‹'), h('h1', {}, label(key)), h('button', { type: 'button', ariaLabel: 'Day after', disabled: key === today, onclick: move(1) }, '›')),
+      bar('Eaten', t.eaten, [seg(t.eaten, 'in')]), bar('Used', t.used, [seg(t.base, 'base'), seg(t.exercise, 'move')]),
+      h('p', { className: 'sum' }, !t.eaten ? 'Nothing eaten logged yet.' : gap < 50 ? 'About even.' : `${n(gap)} kcal ${t.balance > 0 ? 'more' : 'less'} eaten than used${key === today ? ' over the whole day' : ''}.`),
+      h('p', { className: 'fine' }, `Used is ${n(t.base)} for a whole day of living${t.exercise ? `, plus ${n(t.exercise)} from exercise` : ''}.`)),
+    !me && h('section', {}, h('p', { className: 'note', style: 'margin:0 0 12px' }, 'These figures assume a typical 2,000 kcal a day. Add your details for a closer estimate.'), h('button', { type: 'button', className: 'primary', style: 'width:100%', onclick: () => go('me') }, 'Add my details')),
+    h('section', {}, h('h2', {}, 'Food'), day?.food?.length ? entries('food', day.food) : h('p', { className: 'soft' }, 'Scan a food, then tap Add to diary on its page.'), foodForm),
+    h('section', {}, h('h2', {}, 'Exercise'), day?.exercise?.length ? entries('exercise', day.exercise) : h('p', { className: 'soft' }, 'No exercise logged.'), exForm),
+    week.length > 1 && h('section', {}, h('h2', {}, 'Last 7 days'), h('ul', { className: 'week' }, week.map(w => h('li', {}, h('span', {}, label(w.k)), h('div', { ariaHidden: 'true' }, h('i', { className: 'in', style: `width:${w.t.eaten / top * 100}%` }), h('i', { className: 'used', style: `width:${w.t.used / top * 100}%` })),
+      h('span', { className: 'soft' }, `${n(w.t.eaten)} eaten, ${n(w.t.used)} used`))))),
+    h('div', { className: 'end soft' }, me && h('button', { type: 'button', style: 'width:100%;margin-bottom:14px', onclick: () => go('me') }, 'Change my details'),
+      h('p', {}, 'All figures are estimates and can be out by several hundred calories, so look at the pattern over weeks. They aren’t a target.'),
+      h('p', { style: 'margin-top:10px' }, 'Not suitable for under-18s, or in pregnancy or breastfeeding. If counting calories is making you anxious, stop using this page and talk to your GP or ', h('a', { href: 'https://www.beateatingdisorders.org.uk', target: '_blank', rel: 'noopener' }, 'Beat'), '.')));
+}
+
+function aboutMe() {
+  const me = profile(), err = h('p', { className: 'err', role: 'alert' });
+  const field = (id, text, v, hint) => h('label', {}, h('span', {}, text), h('input', { id, autocomplete: 'off', value: v ?? '' }), hint && h('small', {}, hint));
+  const pick = (id, text, options, v) => h('label', {}, h('span', {}, text), h('select', { id }, options.map(([value, name]) => h('option', { value, selected: value === v }, name))));
+  const f = h('form', { onsubmit: e => {
+    e.preventDefault(); const val = id => f.querySelector('#' + id).value, kg = parseWeight(val('kg')), cm = parseHeight(val('cm')), age = number(val('age'));
+    if (age > 0 && age < 18) { err.textContent = 'The calorie diary is for adults. Children and teenagers need energy to grow, so please don’t count calories with this app.'; return; }
+    if (!(age >= 18 && age <= 110)) { err.textContent = 'Enter your age in years.'; return; }
+    if (!cm) { err.textContent = 'Enter your height like 170 or 5ft 7.'; return; }
+    if (!kg) { err.textContent = 'Enter your weight like 72 or 11st 4.'; return; }
+    store.set('profile', { age, cm, kg, sex: val('sex'), activity: val('activity') }); location.replace('#diary');
+  } }, field('age', 'Age', me?.age), field('cm', 'Height', me?.cm, 'In cm, or feet and inches like 5ft 7'), field('kg', 'Weight', me?.kg, 'In kg, or stone and pounds like 11st 4'),
+    pick('sex', 'Sex used in the formula', [['x', 'Prefer not to say'], ['f', 'Female'], ['m', 'Male']], me?.sex), pick('activity', 'A normal day, not counting exercise', Object.entries(ACTIVITY).map(([k, [name]]) => [k, name]), me?.activity),
+    err, h('button', { className: 'primary' }, 'Save my details'),
+    me && h('button', { type: 'button', onclick: () => { store.set('profile', null); location.replace('#diary'); } }, 'Delete my details'));
+  show(h('section', { className: 'page' }, h('div', { className: 'bar' }, h('button', { type: 'button', onclick: () => go('diary') }, '‹ Diary')), h('h1', {}, 'My details'),
+    h('p', { className: 'soft' }, 'Used to estimate the energy you use in a day. They stay on this phone and are never sent anywhere.'), f), h('div', { className: 'end' }));
 }
 
 function trolleyButton(p) {
@@ -314,7 +413,7 @@ function route() {
   cleanup(); cleanup = () => {};
   const [view, ...r] = location.hash.slice(1).split('-'), arg = r.join('-');
   if (view === 'scan') scan(); else if (view === 'p' && /^(own)?\d+$/.test(arg)) product(arg);
-  else if (view === 'label') label(/^(own)?\d+$/.test(arg) ? arg : ''); else if (view === 'avoid') avoidList(); else if (view === 'trolley') trolleyView(); else home();
+  else if (view === 'label') label(/^(own)?\d+$/.test(arg) ? arg : ''); else if (view === 'avoid') avoidList(); else if (view === 'trolley') trolleyView(); else if (view === 'diary') { diaryDay = null; diaryView(); } else if (view === 'me') aboutMe(); else home();
 }
 addEventListener('hashchange', route);
 // iOS freezes the camera when the app goes to the background, so restart it on return.

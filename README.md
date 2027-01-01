@@ -31,6 +31,12 @@ The overall light is this app's own summary. It is not medical advice, and aller
 - `data/swaps.json` is a list of popular UK products made by `node tools/build-swaps.mjs <cache-folder>`. Rebuild it when the scoring rules change.
   It is derived from Open Food Facts and is available under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/).
 
+## Calorie diary
+
+- **Used** = resting energy (Mifflin-St Jeor) x everyday activity (1.2 to 1.5), plus logged exercise. Without personal details it assumes 2,000 kcal and 70 kg.
+- **Exercise** = (MET - 1) x weight x hours, so resting energy isn't counted twice. MET values are in `js/diary.js`.
+- Diary and personal details are stored only on the phone. A web app can't read Apple Health.
+
 ## Development
 
 No build step. `npm start` serves it at http://localhost:8080 and `npm test` runs the rating tests.
